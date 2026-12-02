@@ -497,6 +497,10 @@
 
   /**
    * M914: Set StallGuard sensitivity.
+   *
+   * TONF: value > 0 also arms DIAG (TCOOLTHRS) so a normal G1 can stop on
+   * stall via the endstop pin — host waits on M400, no M122 polling.
+   * value == 0 disarms DIAG (same as after G28).
    */
   void GcodeSuite::M914() {
     bool report = true;
@@ -507,19 +511,31 @@
       switch (i) {
         #if X_SENSORLESS
           case X_AXIS:
-            if (index < 2) stepperX.homing_threshold(value);
+            if (index < 2) {
+              stepperX.homing_threshold(value);
+              if (value) (void)tmc_enable_stallguard(stepperX);
+              else tmc_disable_stallguard(stepperX, true);
+            }
             TERN_(X2_SENSORLESS, if (!index || index == 2) stepperX2.homing_threshold(value));
             break;
         #endif
         #if Y_SENSORLESS
           case Y_AXIS:
-            if (index < 2) stepperY.homing_threshold(value);
+            if (index < 2) {
+              stepperY.homing_threshold(value);
+              if (value) (void)tmc_enable_stallguard(stepperY);
+              else tmc_disable_stallguard(stepperY, true);
+            }
             TERN_(Y2_SENSORLESS, if (!index || index == 2) stepperY2.homing_threshold(value));
             break;
         #endif
         #if Z_SENSORLESS
           case Z_AXIS:
-            if (index < 2) stepperZ.homing_threshold(value);
+            if (index < 2) {
+              stepperZ.homing_threshold(value);
+              if (value) (void)tmc_enable_stallguard(stepperZ);
+              else tmc_disable_stallguard(stepperZ, true);
+            }
             TERN_(Z2_SENSORLESS, if (!index || index == 2) stepperZ2.homing_threshold(value));
             TERN_(Z3_SENSORLESS, if (!index || index == 3) stepperZ3.homing_threshold(value));
             TERN_(Z4_SENSORLESS, if (!index || index == 4) stepperZ4.homing_threshold(value));

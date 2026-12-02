@@ -7,7 +7,18 @@ from dataclasses import dataclass
 
 from tonf.manual.model import AXES
 
-_M122_NAME = {"X": "X", "Y": "Y", "Z": "Z", "E": "E0", "E0": "E0", "E1": "E1"}
+_M122_NAME = {
+    "X": "X",
+    "Y": "Y",
+    "Z": "Z",
+    "I": "A",
+    "J": "B",
+    "A": "A",
+    "B": "B",
+    "E": "A",
+    "E0": "A",
+    "E1": "B",
+}
 _FAULTS = {
     "ola": "ola",
     "olb": "olb",
@@ -17,9 +28,9 @@ _FAULTS = {
     "s2vsb": "short",
     "ot": "ot",
 }
-_COLUMNS = {"X": 1, "Y": 2, "Z": 3, "E0": 4, "E1": 5}
+_COLUMNS = {"X": 1, "Y": 2, "Z": 3, "A": 4, "B": 5}
 _CONN = re.compile(r"Testing\s+([A-Za-z0-9]+)\s+connection\.\.\.\s*(.+)", re.IGNORECASE)
-_M114 = re.compile(r"([XYZE]):\s*([-+]?\d+(?:\.\d+)?)")
+_M114 = re.compile(r"([XYZAB]):\s*([-+]?\d+(?:\.\d+)?)")
 
 
 @dataclass

@@ -17,7 +17,7 @@ REFERENCE: tuple[Indicator, ...] = (
         "ejes",
         "Ejes en placa",
         "referencia",
-        "5 zócalos: X, Y, Z, E0, E1",
+        "5 zócalos: X, Y, Z, A, B",
         "ZBM va en paralelo con el driver Z. No es un sexto eje.",
         "Un eje más pide el módulo EXP-MOT o un driver externo en el header de lazo cerrado.",
     ),

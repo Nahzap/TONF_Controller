@@ -26,13 +26,13 @@ def _commands(program, group: str | None = None) -> list[str]:
 
 def test_la_calibracion_sale_del_archivo():
     assert ROOT_CONFIG.paso_mm == 30
-    assert ROOT_CONFIG.avance_busqueda_mm_min == 1800
+    assert ROOT_CONFIG.avance_busqueda_mm_min == 3000
     assert ROOT_CONFIG.avance_mm_min == 300
     assert ROOT_CONFIG.margen_mm == 2
     assert ROOT_CONFIG.sonda_mm == 1
     assert ROOT_CONFIG.sin_topes_mm == 10
-    assert ROOT_CONFIG.fraccion_caida == 0.75
-    assert ROOT_CONFIG.muestras_caida == 1
+    assert ROOT_CONFIG.fraccion_caida == 0.55
+    assert ROOT_CONFIG.muestras_caida == 2
     text = describe(ROOT_CONFIG, "X")
     assert "Calibración: paso 30 mm" in text
 
@@ -49,9 +49,9 @@ def test_un_avance_de_calibracion_sobre_m203_avisa():
 
 
 def test_el_archivo_real_tiene_los_cinco_canales_en_orden():
-    assert [channel.id for channel in ROOT_CONFIG.ordered()] == ["X", "Y", "Z", "E0", "E1"]
+    assert [channel.id for channel in ROOT_CONFIG.ordered()] == ["X", "Y", "Z", "A", "B"]
     currents = {channel.id: channel.corriente_ma for channel in ROOT_CONFIG.channels}
-    assert currents == {"X": 800, "Y": 800, "Z": 450, "E0": 800, "E1": 800}
+    assert currents == {"X": 800, "Y": 800, "Z": 600, "A": 400, "B": 400}
 
 
 def test_el_protocolo_de_x_sale_igual_que_la_prueba_en_vacio():
@@ -79,30 +79,27 @@ def test_el_protocolo_de_x_sale_igual_que_la_prueba_en_vacio():
     ]
 
 
-def test_e0_y_e1_se_mueven_con_su_nombre():
+def test_a_y_b_son_lineales_e_inactivos():
     commands = _commands(build(ROOT_CONFIG))
-    assert "M906 T0 E1268" in commands
-    assert "M906 T1 E800" in commands
-    assert "M906 E800" not in commands
-    assert _commands(build(ROOT_CONFIG), "E0")[:3] == ["T0", "M83", "G92 E150"]
-    assert _commands(build(ROOT_CONFIG), "E1")[:3] == ["T1", "M83", "G92 E150"]
-    assert "G1 E10 F300" in _commands(build(ROOT_CONFIG), "E0")
-    assert "G1 E10 F300" in _commands(build(ROOT_CONFIG), "E1")
-    assert commands[-3:] == ["G90", "T0", "M18"]
+    assert "M906 A400" in commands
+    assert "M906 B400" in commands
+    assert "M302" not in "\n".join(commands)
+    assert "M412" not in "\n".join(commands)
+    assert "A" not in {step.group for step in build(ROOT_CONFIG).steps}
+    assert "B" not in {step.group for step in build(ROOT_CONFIG).steps}
+    assert commands[-2:] == ["G90", "M18"]
 
 
 def test_la_suite_no_homea_ni_calienta():
     commands = _commands(build(ROOT_CONFIG))
     assert not any(command.split()[0] in {"G28", "M104", "M109", "M140", "M190"} for command in commands)
-    assert "M203 X100 Y100 Z20 E25" in commands
-    assert "M92 X80 Y80 Z400 E95" in commands
-    assert "M914 X100" in commands
-    assert "M914 Y100" in commands
-    assert "M914 Z100" in commands
-    assert "M914 T0 E100" in commands
-    assert "M914 T1 E100" in commands
-    assert "M302 S0" in commands
-    assert "M412 S0" in commands
+    assert "M203 X100 Y100 Z20 A100 B100" in commands
+    assert "M92 X80 Y80 Z400 A80 B80" in commands
+    assert "M914 X99" in commands
+    assert "M914 Y180" in commands
+    assert "M914 Z170" in commands
+    assert "M914 A100" in commands
+    assert "M914 B100" in commands
 
 
 def test_sentido_menos_uno_invierte_el_primer_tramo():
@@ -113,7 +110,7 @@ def test_sentido_menos_uno_invierte_el_primer_tramo():
 
 
 def test_una_corriente_sobre_el_techo_no_arma_la_suite():
-    bench = replace_channel(ROOT_CONFIG, "Y", corriente_ma=801)
+    bench = replace_channel(ROOT_CONFIG, "Y", corriente_ma=ROOT_CONFIG.techo_ma + 1)
     with pytest.raises(ConfigError, match="techo"):
         build(bench)
 
@@ -122,12 +119,6 @@ def test_un_tramo_que_sale_de_la_caja_no_se_envia():
     bench = replace_channel(ROOT_CONFIG, "X", origen_mm=4, sentido=-1)
     with pytest.raises(ConfigError, match="fuera"):
         build(bench, "X")
-
-
-def test_pasos_distintos_en_e0_y_e1_se_rechazan():
-    bench = replace_channel(ROOT_CONFIG, "E1", pasos_por_mm=80)
-    with pytest.raises(ConfigError, match="DISTINCT_E_FACTORS"):
-        build(bench)
 
 
 def test_home_en_el_archivo_se_rechaza():
@@ -139,7 +130,7 @@ def test_un_canal_inactivo_no_se_mueve_y_su_corriente_si_se_escribe():
     bench = replace_channel(ROOT_CONFIG, "Y", activo=False)
     program = build(bench)
     assert "Y" not in {step.group for step in program.steps}
-    assert "M906 Y1268" in _commands(program)
+    assert "M906 Y1268" in _commands(program)  # 800 mA bobina con Y_RSENSE 0.062 vs módulo 0.11
 
 
 def test_un_error_de_la_placa_suelta_los_motores():
@@ -150,7 +141,7 @@ def test_un_error_de_la_placa_suelta_los_motores():
 
         def write(self, data: bytes) -> int:
             self.written.append(data.decode())
-            reply = "echo: cold extrusion prevented\nok\n" if len(self.written) == 2 else "ok\n"
+            reply = "Error:Printer halted\nok\n" if len(self.written) == 2 else "ok\n"
             self.pending = reply.encode()
             return len(data)
 
@@ -193,22 +184,19 @@ def test_cada_comando_se_anuncia_y_su_respuesta_sale_en_la_terminal(capsys):
 def test_listar_no_necesita_la_placa(capsys):
     assert main(["suite", "--listar"]) == 0
     output = capsys.readouterr().out
-    assert "Canal E1" in output
-    assert "CF3925-100-SL" in output
-    assert "BJ42D29-16W01" in output
+    assert "Canal B" in output
     assert "BJ42D15-26V09" in output
-    assert next(channel.partida for channel in ROOT_CONFIG.channels if channel.id == "Y") == "libre"
+    assert "BJ42D15-16W01" in output
+    assert "CF3925-100-SL" in output
+    assert next(channel.partida for channel in ROOT_CONFIG.channels if channel.id == "Y") == "minimo"
     assert next(channel.partida for channel in ROOT_CONFIG.channels if channel.id == "Z") == "libre"
     z = next(channel for channel in ROOT_CONFIG.channels if channel.id == "Z")
-    assert z.fraccion_caida == 0.45
-    assert z.sigilo is False
+    assert z.sigilo is True
     assert z.m906_ma is None
-    assert z.corriente_tope_ma == 200
-    assert z.corriente_ma == 450
-    assert corriente_m906(z) == 713
-    assert corriente_m906(replace(z, corriente_ma=200)) == 317
-    assert z.piso_marcha == 15
-    assert z.sensibilidad_stall == 12
-    assert z.paso_sondeo_mm == 40
+    assert z.corriente_ma == 600
+    assert corriente_m906(z) == 600
+    assert z.sensibilidad_stall == 170
+    assert z.piso_marcha == 220
+    assert z.paso_sondeo_mm is None
     assert next(channel.partida for channel in ROOT_CONFIG.channels if channel.id == "X") == "minimo"
     assert "800 mA" in output

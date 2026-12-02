@@ -27,14 +27,14 @@ def test_el_arranque_no_mueve_ningun_eje():
     assert not any(command.startswith("G1") or command.startswith("G0") for command in commands)
 
 
-def test_y_y_e0_no_reciben_pasos():
+def test_y_bloqueado_y_e0_ya_no_existe():
     session = _ready_x()
     blocked = session.plan("M Y 80")
     assert blocked.calls == []
     assert "bloqueado" in blocked.replies[0]
-    extruder = session.plan("PERMITIR E0")
-    assert extruder.calls == []
-    assert "riel" in extruder.replies[0]
+    old = session.plan("PERMITIR E0")
+    assert old.calls == []
+    assert "desconocido" in old.replies[0]
 
 
 def test_m_sin_limites_no_genera_g1():
@@ -58,7 +58,7 @@ def test_m_dentro_de_la_ventana_traduce_pasos_a_g1_absoluto():
     plan = session.plan("M X 800")
     assert "G1 X-160 F300" in _commands(plan)
     assert "M400" in _commands(plan)
-    assert "M18 Y Z E" in _commands(plan)
+    assert "M18 Y Z A B" in _commands(plan)
     assert not any(command.startswith("G28") for command in _commands(plan))
 
 

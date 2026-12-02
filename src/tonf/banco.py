@@ -57,12 +57,15 @@ class Channel:
     origen_mm: float | None
     partida: str = "minimo"
     fraccion_caida: float | None = None
+    muestras_caida: int | None = None
     arranque_mm_s2: float | None = None
     avance_mm_min: float | None = None
     m906_ma: int | None = None
     piso_marcha: int | None = None
     paso_sondeo_mm: float | None = None
     corriente_tope_ma: int | None = None
+    # Corriente de la búsqueda StallGuard. Si falta, se usa corriente_tope_ma.
+    corriente_busqueda_ma: int | None = None
 
 
 @dataclass(frozen=True)
@@ -125,9 +128,10 @@ class Program:
     warnings: tuple[str, ...]
 
 
-_CARTESIAN = frozenset({"X", "Y", "Z"})
-_LINEAR = ("X", "Y", "Z")
-_FEED_AXES = ("X", "Y", "Z", "E")
+_CARTESIAN = frozenset({"X", "Y", "Z", "A", "B"})
+_LINEAR = ("X", "Y", "Z", "A", "B")
+_FEED_AXES = ("X", "Y", "Z", "A", "B")
+_REQUIRED_CHANNELS = ("X", "Y", "Z", "A", "B")
 _FORBIDDEN = ("G28", "M104", "M109", "M140", "M190")
 
 
@@ -329,6 +333,10 @@ def open_port(puerto: str, baud: int, espera_s: float):
 
 
 def transact(port, command: str, timeout_s: float, settle_s: float = 0.05, vigia=None) -> str:
+    """Habla con Marlin. Con `vigia`, el dump no se imprime: solo cuenta la condición.
+
+    Al disparar vigia → M410 inmediato (y al_frenar si hay). No espera el resto del M122.
+    """
     port.write((command + "\n").encode("ascii"))
     port.flush()
     end = time.time() + timeout_s
@@ -336,12 +344,15 @@ def transact(port, command: str, timeout_s: float, settle_s: float = 0.05, vigia
     shown = 0
     scanned = 0
     port.frenado = False
+    vivo = vigia is not None  # sondeo StallGuard: silencioso y corte al vuelo
 
     def text() -> str:
         return b"".join(chunks).decode("utf-8", "replace").replace("\r", "")
 
     def emit(final: bool) -> None:
         nonlocal shown
+        if vivo:
+            return
         body = text()
         limit = len(body) if final else body.rfind("\n") + 1
         if limit <= shown:
@@ -350,55 +361,67 @@ def transact(port, command: str, timeout_s: float, settle_s: float = 0.05, vigia
         shown = limit
         print(chunk, end="" if chunk.endswith("\n") else "\n", flush=True)
 
-    def frenar_si_cae() -> None:
+    # Con vigia: True → M410; "listo" → ya hay sg_result, no esperar el dump entero.
+    port.muestra_lista = False
+
+    def frenar_si_cae() -> str | None:
         nonlocal scanned
-        if vigia is None or port.frenado:
-            return
+        if not vivo or port.frenado or port.muestra_lista:
+            return None
         body = text()
         cut = body.rfind("\n") + 1
         if cut <= scanned:
-            return
+            return None
         fresh = body[scanned:cut]
         scanned = cut
         for line in fresh.split("\n"):
-            if not vigia(line):
+            verdict = vigia(line)
+            if not verdict:
                 continue
+            if verdict == "listo":
+                port.muestra_lista = True
+                return "listo"
+            port.write(b"M410\n")
+            port.flush()
+            print("===== M410 =====", flush=True)
             bajar = getattr(port, "al_frenar", None)
             if bajar:
                 bruto = bajar if isinstance(bajar, bytes) else str(bajar).encode("ascii")
                 port.write(bruto)
                 port.flush()
                 print(f"===== {bruto.decode('ascii').strip()} =====", flush=True)
-            port.write(b"M410\n")
-            port.flush()
             port.write(b"M17\n")
             port.flush()
             port.frenado = True
-            print("===== M410 =====\n===== M17 =====", flush=True)
-            return
+            print("===== M17 =====", flush=True)
+            return "corte"
+        return None
 
     while time.time() < end:
         try:
             block = port.read(4096)
         except Exception:
-            if port.frenado:
+            if port.frenado or port.muestra_lista:
                 break
             raise
         if not block:
-            if _accepted(text()):
+            if _accepted(text()) or port.muestra_lista:
                 break
             continue
         chunks.append(block)
-        frenar_si_cae()
+        if frenar_si_cae() is not None:
+            break
         emit(False)
         if _accepted(text()):
-            if settle_s:
+            if settle_s and not vivo:
                 time.sleep(settle_s)
             extra = port.read(4096)
             if extra:
                 chunks.append(extra)
-                frenar_si_cae()
-                emit(False)
+                if frenar_si_cae() is not None:
+                    break
+                if not port.frenado:
+                    emit(False)
             break
     emit(True)
     return text().strip()
@@ -526,21 +549,24 @@ def _sequences(raw: dict) -> dict[str, tuple[Move, ...]]:
 
 def _channels(raw: dict, sequences: dict[str, tuple[Move, ...]]) -> tuple[Channel, ...]:
     if not raw:
-        raise ConfigError("Falta [canales] con X, Y, Z, E0 y E1.")
+        raise ConfigError("Falta [canales] con X, Y, Z, A y B.")
+    missing = [name for name in _REQUIRED_CHANNELS if name not in raw]
+    if missing:
+        raise ConfigError(f"Faltan canales: {', '.join(missing)}.")
     channels = []
     for name, body in raw.items():
         if not isinstance(body, dict):
             raise ConfigError(f"El canal {name} está mal escrito.")
         letter = _text(body, "letra")
-        if letter not in {"X", "Y", "Z", "E"}:
-            raise ConfigError(f"{name}: letra tiene que ser X, Y, Z o E.")
+        if letter not in {"X", "Y", "Z", "A", "B", "E"}:
+            raise ConfigError(f"{name}: letra tiene que ser X, Y, Z, A, B o E.")
         tool = body.get("herramienta")
         if letter == "E":
             if tool is None:
-                raise ConfigError(f"{name}: E0 usa herramienta 0 y E1 usa herramienta 1.")
+                raise ConfigError(f"{name}: un canal E pide herramienta 0 o 1.")
             tool = _int(body, "herramienta", minimum=0)
         elif tool is not None:
-            raise ConfigError(f"{name}: un eje cartesiano no lleva herramienta.")
+            raise ConfigError(f"{name}: un eje lineal no lleva herramienta.")
         else:
             tool = None
         if name in _CARTESIAN and letter != name:
@@ -580,12 +606,18 @@ def _channels(raw: dict, sequences: dict[str, tuple[Move, ...]]) -> tuple[Channe
         piso = body.get("piso_marcha")
         if piso is not None:
             piso = _int(body, "piso_marcha", minimum=1)
+        muestras_eje = body.get("muestras_caida")
+        if muestras_eje is not None:
+            muestras_eje = _int(body, "muestras_caida", minimum=1)
         paso_sondeo = body.get("paso_sondeo_mm")
         if paso_sondeo is not None:
             paso_sondeo = _float(body, "paso_sondeo_mm", minimum=0.1)
         tope_ma = body.get("corriente_tope_ma")
         if tope_ma is not None:
             tope_ma = _int(body, "corriente_tope_ma", minimum=1)
+        busqueda_ma = body.get("corriente_busqueda_ma")
+        if busqueda_ma is not None:
+            busqueda_ma = _int(body, "corriente_busqueda_ma", minimum=1)
         channels.append(
             Channel(
                 id=name,
@@ -618,12 +650,14 @@ def _channels(raw: dict, sequences: dict[str, tuple[Move, ...]]) -> tuple[Channe
                 origen_mm=None if "origen_mm" not in body else _float(body, "origen_mm"),
                 partida=partida,
                 fraccion_caida=None if fraccion_eje is None else float(fraccion_eje),
+                muestras_caida=None if muestras_eje is None else int(muestras_eje),
                 arranque_mm_s2=None if arranque is None else float(arranque),
                 avance_mm_min=None if avance_propio is None else float(avance_propio),
                 m906_ma=None if m906_directo is None else int(m906_directo),
                 piso_marcha=None if piso is None else int(piso),
                 paso_sondeo_mm=None if paso_sondeo is None else float(paso_sondeo),
                 corriente_tope_ma=None if tope_ma is None else int(tope_ma),
+                corriente_busqueda_ma=None if busqueda_ma is None else int(busqueda_ma),
             )
         )
     orders = [channel.orden for channel in channels]
@@ -633,15 +667,18 @@ def _channels(raw: dict, sequences: dict[str, tuple[Move, ...]]) -> tuple[Channe
 
 
 def _setup(bench: Bench, channels: tuple[Channel, ...]) -> list[Step]:
-    cold = "M302 S0" if bench.extrusion_en_frio else f"M302 S{bench.extrusion_min_c}"
-    filament = "M412 S1" if bench.sensor_filamento else "M412 S0"
     feeds = " ".join(f"{axis}{_num(bench.avances_mm_s[axis])}" for axis in _FEED_AXES)
     steps = [
         Step("M114", bench.consulta_s, "ajuste"),
-        Step(cold, bench.consulta_s, "ajuste"),
-        Step(filament, bench.consulta_s, "ajuste"),
         Step(f"M203 {feeds}", bench.consulta_s, "ajuste"),
     ]
+    if any(channel.letra == "E" for channel in channels):
+        cold = "M302 S0" if bench.extrusion_en_frio else f"M302 S{bench.extrusion_min_c}"
+        filament = "M412 S1" if bench.sensor_filamento else "M412 S0"
+        steps[1:1] = [
+            Step(cold, bench.consulta_s, "ajuste"),
+            Step(filament, bench.consulta_s, "ajuste"),
+        ]
     steps.extend(Step(_m906(channel), bench.consulta_s, "ajuste") for channel in channels)
     steps.extend(Step(_m569(channel), bench.consulta_s, "ajuste") for channel in channels)
     steps.extend(Step(_m914(channel), bench.consulta_s, "ajuste") for channel in channels)
@@ -822,11 +859,12 @@ def _reject_forbidden(steps: list[Step]) -> None:
 def corriente_m906(channel: Channel) -> int:
     """mA del M906 para que la bobina quede en corriente_ma.
 
-    TMCStepper calcula con la Rsense compilada más 0,02 Ω. En X esa Rsense
-    está en 0, así que un M906 800 deja el registro en 1/31 y la bobina en
-    unos 60 mA. Se escribe el número que, con la resistencia real del módulo,
+    TMCStepper calcula con la Rsense compilada más 0,02 Ω. Si el firmware y el
+    módulo no coinciden, se escribe el número que, con la resistencia real,
     produce la corriente del archivo.
     """
+    if channel.m906_ma is not None:
+        return channel.m906_ma
     firmware = channel.rsense_compilado_ohm + 0.02
     real = channel.rsense_modulo_ohm + 0.02
     return max(1, int(round(channel.corriente_ma * real / firmware)))

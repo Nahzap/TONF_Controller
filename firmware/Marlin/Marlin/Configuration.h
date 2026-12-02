@@ -538,6 +538,8 @@
  *   999 : Dummy Table that ALWAYS reads 100°C or the temperature defined below.
  *
  */
+// TONF: sin termistores reales; 998 = 25 °C fijo (banco sin calentadores).
+#define TONF_ALLOW_DUMMY_THERMISTORS
 #define TEMP_SENSOR_0 998
 #define TEMP_SENSOR_1 998
 #define TEMP_SENSOR_2 0
@@ -1043,8 +1045,9 @@
 //#define USE_UMIN_PLUG
 //#define USE_VMIN_PLUG
 //#define USE_WMIN_PLUG
-//#define USE_XMAX_PLUG
-//#define USE_YMAX_PLUG
+// TONF: mismo DIAG StallGuard frena G1 en ambos sentidos (pines = X/Y_DIAG).
+#define USE_XMAX_PLUG
+#define USE_YMAX_PLUG
 //#define USE_ZMAX_PLUG
 //#define USE_IMAX_PLUG
 //#define USE_JMAX_PLUG

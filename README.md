@@ -1,16 +1,21 @@
 # TONF Controller
 
-Banco de cinco motores sobre una BigTreeTech SKR V1.4 Turbo. El programa habla con la placa por USB, escribe las señales de cada canal y recorre los motores en vacío. No es un host de impresora 3D.
+Banco de cinco ejes lineales sobre una BigTreeTech SKR V1.4 Turbo. El programa habla con la placa por USB, escribe las señales de cada canal y calibra por StallGuard, sin finales mecánicos. No es un host de impresora 3D.
 
-La placa medida corre Marlin 2.1.2, máquina «TONF SKR», compilado el 5 de octubre de 2026 a las 17:44:30. Los cinco zócalos llevan un TMC2209 en UART. Los canales se llaman X, Y, Z, E0 y E1. E0 es la herramienta T0 y E1 es la herramienta T1; los dos se mueven con la letra E.
+La placa corre Marlin 2.1.2, máquina «TONF SKR», compilado el 24 de noviembre de 2026 a las 11:50:04. Los cinco zócalos llevan un TMC2209 en UART. Los canales son X, Y, Z, A y B (sin extrusores).
 
-El archivo que se edita para cambiar corrientes, avances, sentidos, umbral StallGuard y recorridos es `config/banco.toml`. La pasada de los cinco canales es `scripts/suite.py`. Cada canal también tiene su programa en `scripts/`, y `BKP/` guarda la copia vigente de esos cinco programas.
+| Canal | Rol |
+|---|---|
+| X | Antorcha izquierda ↔ derecha |
+| Y | Antorcha eleva ↔ baja |
+| Z | Cámara acerca ↔ aleja |
+| A / B | Ejes lineales adicionales (zócalos que eran E0/E1); inactivos hasta asignar rol |
+
+El archivo que se edita para cambiar corrientes, avances, sentidos, umbral StallGuard y recorridos es `config/banco.toml`. La pasada de los canales activos es `scripts/suite.py`. Cada canal también tiene su programa en `scripts/`, y `BKP/` guarda la copia vigente de esos programas.
 
 Repositorio: https://github.com/Nahzap/TONF_Controller.git
 
-Este README es el documento de operación. Las notas con fecha y hora viven en `Docs/`. La nota de este estado es `Docs/2026-10-05_1825_avances-suite-terminal.md`.
-
-El 5 de octubre de 2026, a las 18:25, la suite ya informaba por la terminal mientras corría y los cinco motores se movían.
+Este README es el documento de operación. Las notas con fecha y hora viven en `Docs/`.
 
 ## Qué hay que tener conectado
 
@@ -20,8 +25,8 @@ El 5 de octubre de 2026, a las 18:25, la suite ya informaba por la terminal mien
 | Drivers | Cinco TMC2209 BTT, uno por zócalo, UART de un hilo, dirección 0 |
 | Fuente de motores | 12 V en el bornero DCIN. La placa admite 12–24 V |
 | Lógica | Puente 5V SEL entre +5V y VDD. El USB solo lleva datos |
-| Enlace | USB-B, puerto COM3, 115200 baudios, salto de línea |
-| Motores | X, Y, Z, E0 y E1 |
+| Enlace | USB-B, puerto COM6, 115200 baudios, salto de línea |
+| Motores | X, Y, Z, A y B |
 
 ZBM, el segundo bornero de Z, va en paralelo con el driver Z. No es un sexto eje. El header de seis pines que hay junto a cada eje (STEP, DIR, EN, 3,3 V, GND, VBB) es para un driver externo de lazo cerrado.
 
@@ -47,7 +52,7 @@ En los módulos BTT el pin PDN ya está unido al header. DIAG del módulo entra 
 
 ENABLE es activo en bajo. Un nivel alto en ENN apaga el puente del driver.
 
-Abrir COM3 reinicia el LPC1769, porque Windows afirma DTR. La suite espera un segundo antes de la primera orden. VMOT tiene que estar presente para que el UART del TMC2209 conteste.
+Abrir COM6 reinicia el LPC1769, porque Windows afirma DTR. La suite espera tres segundos antes de la primera orden. VMOT tiene que estar presente para que el UART del TMC2209 conteste.
 
 ## Árbol
 
@@ -55,7 +60,7 @@ Abrir COM3 reinicia el LPC1769, porque Windows afirma DTR. La suite espera un se
 README.md                  este documento
 pyproject.toml             paquete Python tonf-controller 0.1.0
 config/banco.toml          señales de los cinco canales
-scripts/suite.py           prueba unificada, orden X Y Z E0 E1
+scripts/suite.py           prueba unificada; hoy mueve X Y Z (A y B inactivos)
 scripts/prueba_motor_*.py  prueba de un canal. Son los programas base
 BKP/                       copia vigente de esos cinco programas
 src/tonf/                  enlace, medidas y la suite
@@ -72,17 +77,13 @@ No entran al repositorio `.venv/`, la caché de pytest ni `firmware/Marlin/.pio/
 
 `corriente_ma` es la corriente RMS que Marlin escribe con `M906`. El techo del banco es 800 mA. La suite no arranca si algún canal lo pasa.
 
-| Canal | Cómo se mueve | Motor | Corriente | Nominal de catálogo | Pasos/mm | DIR compilado |
-|---|---|---|---|---|---|---|
-| X | `G1 X`, `M906 X`, `M914 X` | BJ42D29-16W01 | 800 mA | el sufijo no publica amperios | 80 | invertido |
-| Y | `G1 Y`, `M906 Y`, `M914 Y` | BJ42D15-26V09 | 800 mA | 840 mA por fase | 80 | invertido |
-| Z | `G1 Z`, `M906 Z`, `M914 Z` | stepper de baja potencia | 450 mA | 450 mA, bobina 45 Ω | 400 | directo |
-| E0 | `T0`, letra E, `M906 T0 E`, `M914 T0 E` | SY42STH38-1684A | 800 mA | 1680 mA por fase | 95 | invertido |
-| E1 | `T1`, letra E, `M906 T1 E`, `M914 T1 E` | CF3925-100-SL | 800 mA | no hay ficha | 95 | directo |
+| Canal | Rol en la máquina | Cómo se mueve | Corriente | Pasos/mm |
+|---|---|---|---|---|
+| X | Antorcha izquierda ↔ derecha | `G1 X`, `M906 X`, `M914 X` | 800 mA | 80 |
+| Y | Antorcha eleva ↔ baja | `G1 Y`, `M906 Y`, `M914 Y` | 800 mA | 80 |
+| Z | Cámara acerca ↔ aleja | `G1 Z`, `M906 Z`, `M914 Z` | 600 mA | 400 |
 
-X es el Creality BJ42D29-16W01, de 42×42×48 mm. Con 450 mA zumbó y no movió el eje, así que queda en el tope de 800 mA, igual que E0 y E1. Y es el Creality BJ42D15-26V09, de 42×42×34 mm y 0,84 A de catálogo; la consigna queda en 800 mA porque el techo del banco no deja pasar 840. Z es un stepper de baja potencia, 92 mm de extensión, y puede estar en cualquier punto del husillo. Cada bobina mide 45 Ω. El motor admite 450 mA, pero a 12 V la bobina se queda cerca de 270 mA y la fuente marca unos 160 mA, con el PWM del driver al máximo. E0 sigue con el SY42STH38-1684A. Del CF3925-100-SL de E1 no hay corriente de fabricante en este banco. El cálculo de vueltas de ese modelo supone 1,8 ° por paso.
-
-`M906 E800` sin índice escribe E0 y E1 a la vez. La suite manda `M906 T0 E800` y `M906 T1 E800`. E0 y E1 tienen que compartir `pasos_por_mm`: este firmware no compila `DISTINCT_E_FACTORS`, así que `M92 E` escribe los dos. Hoy los dos están en 95.
+Los nombres X, Y y Z son los del firmware. En M122 los zócalos 4 y 5 aparecen como I y J; el G-code los mueve con A y B. No es un cartesian de impresora: cada letra es el canal asignado arriba. XYZ son aptos para StallGuard; no hay finales mecánicos. A y B quedan inactivos hasta asignarles rol.
 
 ### Resistencia de sensado
 
@@ -90,15 +91,15 @@ El módulo BTT mide 0,11 Ω. El firmware compilado no usa ese valor en todos los
 
 | Canal | Rsense compilada | Rsense del módulo | Con la consigna de la suite, M906 reportó |
 |---|---|---|---|
-| X | 0,0 Ω | 0,11 Ω | 397 mA al pedir 450 mA |
-| Y | 0,062 Ω | 0,11 Ω | 776 mA al pedir 800 mA |
-| Z | 0,062 Ω | 0,11 Ω | 776 mA al pedir 800 mA |
-| E0 | 0,062 Ω | 0,11 Ω | 776 mA al pedir 800 mA |
-| E1 | 0,11 Ω | 0,11 Ω | 795 mA al pedir 800 mA |
+| X | 0,11 Ω | 0,11 Ω | coincide |
+| Y | 0,11 Ω | 0,11 Ω | coincide |
+| Z | 0,11 Ω | 0,11 Ω | coincide |
+| A | 0,11 Ω | 0,11 Ω | coincide |
+| B | 0,11 Ω | 0,11 Ω | coincide |
 
-Corregir la Rsense es editar `X_RSENSE`, `Y_RSENSE`, `Z_RSENSE` y `E0_RSENSE` en `Configuration_adv.h` del fuente local y grabar otro `firmware.bin`.
+Corregir la Rsense es editar los `*_RSENSE` en `Configuration_adv.h` del fuente local y grabar otro `firmware.bin`.
 
-La corriente de reposo es la mitad de la de marcha (`HOLD_MULTIPLIER` 0,5). En X, con 450 mA, esa mitad cae a un escalón que el driver muestra como corriente de retención 0. No es una bobina abierta.
+La corriente de reposo es la mitad de la de marcha (`HOLD_MULTIPLIER` 0,5).
 
 ### Pines
 
@@ -107,39 +108,28 @@ La corriente de reposo es la mitad de la de marcha (`HOLD_MULTIPLIER` 0,5). En X
 | X | P2.02 | P2.06 | P2.01 | P1.10 | P1.29, X-STOP |
 | Y | P0.19 | P0.20 | P2.08 | P1.09 | P1.28, Y-STOP |
 | Z | P0.22 | P2.11 | P0.21 | P1.08 | P1.27, Z-STOP |
-| E0 | P2.13 | P0.11 | P2.12 | P1.04 | P1.26, E0DET |
-| E1 | P1.15 | P1.14 | P1.16 | P1.01 | P1.25, E1DET |
+| A | P2.13 | P0.11 | P2.12 | P1.04 | P1.26, E0DET |
+| B | P1.15 | P1.14 | P1.16 | P1.01 | P1.25, E1DET |
 
 Esos nombres también están en cada canal de `config/banco.toml`. Cambiarlos ahí no recoloca un pin: el mapa está compilado en Marlin.
 
-Con sensorless de X e Y, el mapa de la SKR también presenta E0DET como fin máximo de X y E1DET como fin máximo de Y, y los mismos pines como sensor de filamento. Por eso la suite manda `M412 S0`. `M119` puede mostrar `filament: TRIGGERED` sin frenar E0 ni E1.
-
 ## Firmware que corre la placa
 
-Marlin 2.1.2, `MACHINE_TYPE` «TONF SKR», `EXTRUDER_COUNT` 2, USB en `SERIAL_PORT -1` a 115200. Identidad con `M115`. La cadena de compilación leída en la placa es `Oct  5 2026 17:44:30`. El binario de esa grabación mide 206024 bytes.
+Marlin 2.1.2, `MACHINE_TYPE` «TONF SKR», sin extrusores (`EXTRUDER_COUNT` 0, `AXIS_COUNT` 5), USB a 115200. Identidad con `M115`. Compilación leída en la placa: `Nov 24 2026 11:50:04`.
 
-| Parámetro compilado | Valor |
+| Parámetro | Valor |
 |---|---|
-| Drivers | TMC2209 en X, Y, Z, E0 y E1 |
+| Drivers | TMC2209 en X, Y, Z, I/J (G-code A/B) |
 | Micropasos | 16, con interpolación a 256 |
-| Chopper | `CHOPPER_DEFAULT_12V`, stealthChop activo |
-| Pasos/mm de fábrica | X 80, Y 80, Z 400, E 95 |
-| Avance máximo de fábrica | X 2500, Y 2500, Z 100, E 25 mm/s |
-| Avance máximo que guarda la suite | X 100, Y 100, Z 20, E 25 mm/s |
-| Caja de software | X 4…319 mm, Y 2…306 mm, Z 0…400 mm |
-| Inversión de DIR | X sí, Y sí, Z no, E0 sí, E1 no |
-| StallGuard | Umbral 100 en los cinco. `M914 X`, `M914 Y`, `M914 Z`, `M914 T0 E`, `M914 T1 E` |
-| Home sensorless | X, Y y Z pueden usar `G28`. E0 y E1 tienen el umbral en el driver; `G28` no homea un extrusor |
-| Termistores | Ficticios, 25 °C. Sensores 0 y cama en modo 998 |
-| Extrusión en frío | La suite la abre con `M302 S0` |
-| Sensor de filamento | Compilado. La suite lo apaga con `M412 S0` |
+| Chopper | stealthChop en los cinco |
+| Pasos/mm | X 80, Y 80, Z 400, A 80, B 80 |
+| Avance que guarda la suite | X/Y/A/B 100 mm/s, Z 20 mm/s |
+| Caja de software (M211) | X 4…600, Y 2…306, Z 0…400, A/B 0…400 mm |
+| StallGuard | Umbral 100. `M914 X/Y/Z/A/B` (en el driver, I/J) |
+| Extrusión / filamento | No compilados. La suite no manda `M302` ni `M412` |
 | Retención | `HOLD_MULTIPLIER` 0,5 |
 
-`M569` en este Marlin elige stealthChop (`S1`) o spreadCycle (`S0`). No invierte el pin DIR. La dirección de una prueba se cambia con `sentido` en el archivo de configuración. Invertir el pin DIR de verdad es cambiar `INVERT_*_DIR` en `Configuration.h` y volver a grabar.
-
-`M914` sin argumentos responde las cinco sensibilidades: X, Y, Z, E y E1. En TMC2209 el valor va de 0 a 255. Un número más alto dispara con menos carga.
-
-Después de grabar el firmware del 17:44, la EEPROM vieja dejó el umbral de Y y de Z en 0. E0 y E1 salieron en 100 porque el fuente nuevo los escribe al iniciar y no ocupan los huecos viejos de X Y Z. La suite manda los cinco umbrales y, con `guardar_eeprom = true`, los fija con `M500`.
+`M569` elige stealthChop (`S1`) o spreadCycle (`S0`). La dirección de una prueba se cambia con `sentido` en el TOML.
 
 No mandar `M104`, `M109`, `M140` ni `M190`. Los termistores son ficticios.
 
@@ -159,10 +149,10 @@ La grabación que funcionó en esta placa:
 2. USB conectado. La tarjeta aparece como volumen FAT32 de Marlin (en esta máquina, `E:`).
 3. Copiar `firmware.bin` a la raíz de ese volumen.
 4. Desmontar el volumen.
-5. Enviar `M997` por COM3. El cargador renombra el archivo a `FIRMWARE.CUR` y arranca el binario nuevo.
+5. Enviar `M997` por COM6. El cargador renombra el archivo a `FIRMWARE.CUR` y arranca el binario nuevo.
 6. Abrir el puerto otra vez y leer `M115`. La fecha de compilación tiene que coincidir con el binario recién copiado.
 
-No hay botón BOOT. El pin que en otras SKR entra a DFU está usado como ENABLE de E0, y el DFU por USB está fuera de este bootloader. Copiar el archivo a una letra de unidad que no sea el volumen de la SKR no graba la placa.
+No hay botón BOOT. El pin que en otras SKR entra a DFU está usado como ENABLE de A (zócalo E0), y el DFU por USB está fuera de este bootloader. Copiar el archivo a una letra de unidad que no sea el volumen de la SKR no graba la placa.
 
 ## Entorno
 
@@ -188,7 +178,7 @@ Con la fuente en 12 V, el puente en +5V–VDD, el USB conectado y los motores en
 ```powershell
 .\.venv\Scripts\python.exe .\scripts\suite.py --listar
 .\.venv\Scripts\python.exe .\scripts\suite.py --comandos
-.\.venv\Scripts\python.exe .\scripts\suite.py --canal E0
+.\.venv\Scripts\python.exe .\scripts\suite.py --canal X
 .\.venv\Scripts\python.exe .\scripts\suite.py
 ```
 
@@ -196,10 +186,10 @@ Con la fuente en 12 V, el puente en +5V–VDD, el USB conectado y los motores en
 |---|---|
 | `--listar` | Muestra cada canal: corriente, sentido, StallGuard, pasos, pines y vueltas de cada tramo. No abre el puerto |
 | `--comandos` | Muestra el G-code que se enviaría. No abre el puerto |
-| `--canal E0` | Escribe las corrientes de todos los canales y mueve solo ese. Vale `X`, `Y`, `Z`, `E0` o `E1` |
+| `--canal X` | Escribe las corrientes de todos y mueve solo ese. Vale `X`, `Y`, `Z`, `A` o `B` |
 | sin argumentos | Mueve los canales activos en el orden del archivo |
 
-`--listar` se mira después de cada edición. Si una corriente pasa el techo, si E0 y E1 tienen pasos distintos, o si X, Y o Z se saldrían de la caja, la suite se detiene antes de abrir el puerto y dice por qué.
+`--listar` se mira después de cada edición. Si una corriente pasa el techo o si un canal activo se saldría de la caja, la suite se detiene antes de abrir el puerto y dice por qué.
 
 Un canal con `activo = false` no se mueve. Su corriente igual se escribe, para que la placa quede como dice el archivo.
 
@@ -227,18 +217,34 @@ Otros comandos del paquete, sin mover motores:
 
 `tonf enviar` espera un banner Grbl y no manda un archivo a este Marlin. Los motores se mueven con la suite o con el programa base del canal.
 
+## Calibración StallGuard XYZ (orquestador)
+
+Protocolo automático identificado: **`tonf.calibracion.stallguard.xyz`** (`TONF_CAL_SG_XYZ`). No es la suite, no es el menú y no es `tonf enviar`.
+
+```powershell
+.\.venv\Scripts\python.exe -m tonf calibrar --listar
+.\.venv\Scripts\python.exe -m tonf calibrar --borrar-json --json
+```
+
+| Documento | Para qué |
+|---|---|
+| `Docs/2026-12-02_1149_protocolo-calibracion-stallguard-xyz.md` | Secuencia, umbrales, API, resolución de paso |
+| `Docs/2026-12-02_1657_control-usb-pc-orquestador.md` | PC que orquesta **otros** motores: USB exclusivo y anti-mezcla |
+
+API: `from tonf.calibracion import PROTOCOL_ID, run_from_config`. El orquestador debe validar `protocol_id` antes de usar el resultado.
+
 ## Qué hace la suite, en orden
 
-1. Lee `config/banco.toml` y rechaza el archivo si el techo, la caja, los pasos de E0 y E1, el home o el calentamiento no se pueden cumplir.
-2. Escribe en la terminal el puerto y los avisos. Abre COM3. Eso reinicia la placa.
-3. Ajuste, una sola vez, bajo el grupo `ajuste`: `M302 S0`, `M412 S0`, `M203 X100 Y100 Z20 E25`, `M906` de cada canal, `M569` de cada canal, `M914` de cada canal, `M92 X80 Y80 Z400 E95` y, si está pedido, `M500`. Luego relee `M906`, `M92`, `M569` y `M914`.
-4. Recorre los canales activos. En X, Y y Z el grupo se llama como el canal: `G90`, `G92` al origen, `G91`, los tramos y `M400` entre ellos. En E0 el grupo se llama `E0`: `T0`, `M83`, `G92 E150` y `G1 E`. En E1 el grupo se llama `E1`: `T1`, `M83`, `G92 E150` y `G1 E`.
+1. Lee `config/banco.toml` y rechaza el archivo si el techo, la caja, el home o el calentamiento no se pueden cumplir.
+2. Escribe en la terminal el puerto y los avisos. Abre COM6. Eso reinicia la placa.
+3. Ajuste bajo el grupo `ajuste`: `M203`, `M906`/`M569`/`M914` de cada canal, `M92` y, si está pedido, `M500`. No manda `M302` ni `M412`.
+4. Recorre los canales activos (hoy X Y Z). Cada grupo hace `G90`, `G92` al origen, `G91`, los tramos y `M400`.
 5. Después de cada canal lee `M114`, `M122`, `M914` y `M119`.
-6. Cierra en absoluto, selecciona `T0` (E0) y suelta los motores con `M18`.
+6. Cierra en absoluto y suelta los motores con `M18`.
 
-Si la placa contesta `Error`, `Unknown command`, `cold extrusion` o `invalid extruder`, la suite imprime `DETENIDO`, manda `M18` y no sigue con el canal siguiente.
+Si la placa contesta `Error` o `Unknown command`, la suite imprime `DETENIDO`, manda `M18` y no sigue.
 
-No hay `G28` en la suite. Un home con el eje en vacío lo haría girar hasta ver un atasco. X, Y y Z pueden homear por StallGuard. E0 y E1 tienen el mismo umbral cargado en el TMC2209; Marlin no homea un extrusor, y el nombre de esos canales sigue siendo E0 y E1. `seguridad.home` y `seguridad.calentar` tienen que quedarse en `false`. Ponerlos en `true` aborta la suite: no existe una rutina de home ni de calentamiento en este programa.
+No hay `G28` en la suite. La calibración de topes es por StallGuard en el menú. `seguridad.home` y `seguridad.calentar` tienen que quedarse en `false`.
 
 ## El archivo config/banco.toml
 
@@ -246,28 +252,24 @@ Hay dos clases de campos. «En vivo» significa que la próxima corrida de la su
 
 | Campo | En vivo | Efecto |
 |---|---|---|
-| `enlace.puerto`, `baud`, `espera_apertura_s` | sí | Puerto, velocidad y pausa después del reset por DTR. Hoy COM3, 115200, 1 s |
+| `enlace.puerto`, `baud`, `espera_apertura_s` | sí | Puerto, velocidad y pausa después del reset por DTR. Hoy COM6, 115200, 3 s |
 | `alimentacion.techo_ma` | no | Si alguna `corriente_ma` lo supera, la suite no arranca. Hoy 800 |
 | `alimentacion.vmot_v`, `logica` | no | Registro. Hoy 12 V y puente +5V–VDD |
 | `seguridad.home`, `seguridad.calentar` | no | Tienen que seguir en `false` |
 | `maquina.origen_mm` | sí | `G92` antes de cada canal. Hoy 150 mm |
-| `maquina.extrusion_en_frio` | sí | `true` envía `M302 S0` para poder mover E0 y E1 |
-| `maquina.extrusion_min_c` | sí | Solo si `extrusion_en_frio` es `false`. Compilado en 170 °C |
-| `maquina.sensor_filamento` | sí | `false` envía `M412 S0` |
+| `maquina.extrusion_*` / `sensor_filamento` | no | Sin extrusores; la suite no manda `M302` ni `M412` |
 | `maquina.guardar_eeprom` | sí | `true` hace `M500` después del ajuste |
-| `maquina.herramienta_al_final` | sí | `0` selecciona E0 al terminar. `-1` no manda `T` |
+| `maquina.herramienta_al_final` | sí | `-1` no manda `T` |
 | `maquina.soltar_al_final` | sí | `true` manda `M18` |
-| `maquina.extrusion_max_mm` | no | Un tramo de E0 o E1 más largo que esto se rechaza. Compilado en 435 mm |
 | `avances_maximos_mm_s` | sí | `M203` de X, Y, Z y E. La unidad es mm/s. Hoy 100, 100, 20 y 25 |
 | `limites_mm` | no | La suite no arranca si X, Y o Z fueran a salir de ese intervalo |
 | `secuencia.*.movimientos` | sí | Los tramos `G1` y las esperas |
 | `canales.*.corriente_ma` | sí | `M906`, en mA RMS |
 | `canales.*.sentido` | sí | `1` o `-1`. Multiplica el signo de cada tramo |
 | `canales.*.sigilo` | sí | `true` es stealthChop (`M569 S1`). `false` es spreadCycle (`M569 S0`) |
-| `canales.*.pasos_por_mm` | sí | `M92`. E0 y E1 tienen que ser iguales |
-| `canales.*.sensibilidad_stall` | sí | `M914`, de 0 a 255. Hoy 100 en los cinco |
-| `canales.*.letra` | sí | X, Y, Z o E. E0 y E1 usan E |
-| `canales.*.herramienta` | sí | Solo E0 (`0`) y E1 (`1`) |
+| `canales.*.pasos_por_mm` | sí | `M92` |
+| `canales.*.sensibilidad_stall` | sí | `M914`, de 0 a 255. Hoy 100 |
+| `canales.*.letra` | sí | X, Y, Z, A o B |
 | `canales.*.activo`, `orden`, `secuencia` | sí | Qué canales entran y en qué orden |
 | `canales.*.origen_mm` | sí | Si está, reemplaza el origen general solo en ese canal |
 | `canales.*.dir_invertido_compilado` | no | Copia de `INVERT_*_DIR`. No mueve el pin |

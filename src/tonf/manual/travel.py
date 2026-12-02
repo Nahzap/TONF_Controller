@@ -25,27 +25,34 @@ def locked_calls(letra: str, herramienta: int | None, pause: float) -> list[Call
 
 
 def plan_apagar(console, quit: bool) -> Plan:
-    """Baja el eje asignado al mínimo y después suelta la corriente."""
+    """Deja el eje en el punto medio (o el mínimo si aún no hay riel) y suelta la corriente."""
     pause = console.bench.consulta_s
     axis_id = console.selected
     state = console.axes.get(axis_id) if axis_id else None
     if state is None or not state.referenced or state.mechanical_min is None:
         text = "OK motores sueltos. Menú cerrado." if quit else "RECHAZADO no hay un mínimo al que volver."
         return Plan([text], [Call("M18", pause)], quit=quit)
-    target = state.mechanical_min
+    if state.mechanical_max is not None:
+        target = (state.mechanical_min + state.mechanical_max) / 2.0
+        where = "punto medio"
+    else:
+        target = state.mechanical_min
+        where = "mínimo"
     feed = console.bench.avance_mm_min
     distance = abs((state.position_mm if state.position_mm is not None else target) - target)
     timeout = move_timeout(distance, feed, pause, sequence_wait(console.bench, state.axis_id))
+    # No M18: en Y (vertical) soltar = caer. Se deja tomado en el medio.
     return Plan(
-        [f"APAGADO {state.axis_id}: vuelve al mínimo {num(target)} mm y después se suelta."],
+        [f"APAGADO {state.axis_id}: vuelve al {where} {num(target)} mm y queda sostenido."],
         [
+            *current_calls(console, state),
             Call("G90", pause),
             Call(
                 f"G1 {state.letra}{num(to_marlin(target, state.signo))} F{num(feed)}",
                 timeout,
             ),
             Call("M400", timeout),
-            Call("M18", pause),
+            *locked_calls(state.letra, state.herramienta, pause),
         ],
         quit=quit,
     )
@@ -89,7 +96,7 @@ def travel_calls(console, state: Axis, target: float, feed: float, kind: str, co
     )
     calls.append(Call("M400", timeout))
     calls.append(Call("M114", console.bench.consulta_s, "confirm"))
-    others = [name for name in ("X", "Y", "Z", "E") if name != state.letra]
+    others = [name for name in ("X", "Y", "Z", "A", "B") if name != state.letra]
     calls.append(Call("M18 " + " ".join(others), console.bench.consulta_s))
     return calls
 

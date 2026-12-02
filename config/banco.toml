@@ -1,4 +1,6 @@
-# Banco TONF — señales de los cinco motores.
+# Banco TONF — señales de los cinco ejes lineales.
+# X antorcha izquierda↔derecha, Y antorcha eleva↔baja, Z cámara acerca↔aleja.
+# A y B son los zócalos que antes eran E0/E1; el firmware los mueve con A/B.
 # Nota de avance: Docs/2026-10-05_1825_avances-suite-terminal.md
 # El manual de operación publicado es README.md.
 #
@@ -6,7 +8,7 @@
 # Lo demás queda escrito para quien hereda el banco: la suite no lo reprograma.
 
 [enlace]
-puerto = "COM3"
+puerto = "COM6"
 baud = 115200
 # Abrir el COM reinicia el LPC1769 (DTR). Esta espera deja pasar el arranque.
 espera_apertura_s = 3.0
@@ -16,7 +18,8 @@ vmot_v = 12.0
 # 5V SEL unido +5V con VDD: la lógica sale de la fuente. El USB solo lleva datos.
 logica = "+5V–VDD"
 # Tope de protección. La suite se niega a arrancar si alguna corriente lo pasa.
-techo_ma = 800
+# Y nominal 1500 mA: la búsqueda StallGuard necesita más de 800 para ver el spike al tope.
+techo_ma = 1500
 
 [seguridad]
 # Esta suite no tiene rutina de home. true sería un error, no un G28.
@@ -26,17 +29,15 @@ calentar = false
 
 [maquina]
 nombre = "TONF SKR"
-firmware = "Marlin 2.1.2"
+firmware = "Marlin 2.1.2 (Dec  1 2026 18:06:45)"
 placa = "BTT SKR V1.4 Turbo"
 mcu = "LPC1769"
 # en vivo: M500 después de corriente, avance, pasos y stealthChop.
 guardar_eeprom = true
-# en vivo: M302. true permite mover E0 y E1 con el hotend frío.
-extrusion_en_frio = true
-extrusion_min_c = 170
-# Un solo avance de E no puede pasar esto (EXTRUDE_MAXLENGTH compilado).
-extrusion_max_mm = 435
-# en vivo: M412. false lo deja apagado. El pin filamento lee TRIGGERED y no debe frenar E0 ni E1.
+# Sin extrusores en este firmware. Los campos quedan en false/0 y la suite no manda M302 ni M412.
+extrusion_en_frio = false
+extrusion_min_c = 0
+extrusion_max_mm = 0
 sensor_filamento = false
 # en vivo: G92. Deja el eje dentro de la caja de software antes del movimiento relativo.
 origen_mm = 150.0
@@ -49,21 +50,25 @@ enable_activo_bajo = true
 # Orden del plug del motor, mirando el zócalo: 1B 1A 2A 2B.
 plug = "1B 1A 2A 2B"
 soltar_al_final = true
-# T0 al cerrar: deja seleccionado E0. -1 no manda T.
-herramienta_al_final = 0
+# -1: este Marlin no tiene herramienta T.
+herramienta_al_final = -1
 
 [avances_maximos_mm_s]
 # en vivo: M203. Unidad mm/s. Los avances de cada movimiento van en mm/min (letra F).
 X = 100
 Y = 100
 Z = 20
-E = 25
+A = 100
+B = 100
 
 [limites_mm]
-# Caja de software compilada. La suite no manda un canal cartesiano que se salga.
-X = [4.0, 319.0]
-Y = [2.0, 306.0]
+# Caja de software leída en la placa (M211). La suite no manda un canal que se salga.
+X = [4.0, 600.0]
+# Altura de antorcha medida antes: 370 mm. El M211 de fábrica cortaba en 306; la calibración manda M211 S0.
+Y = [2.0, 380.0]
 Z = [0.0, 400.0]
+A = [0.0, 400.0]
+B = [0.0, 400.0]
 
 [tiempos]
 consulta_s = 3
@@ -81,11 +86,15 @@ driver_s = 6
 # sin_topes_mm: máximo de cada M si se confirmó LIM sin haber medido el metal.
 paso_mm = 30
 avance_mm_min = 300
-# La búsqueda tiene que ir rápido: a 300 mm/min el DIAG no ve el golpe.
-avance_busqueda_mm_min = 1800
-# Si la carga de marcha ya se vio, una caída a esta fracción del pico, repetida, es el tope.
-fraccion_caida = 0.75
-muestras_caida = 1
+# Búsqueda: StallGuard4 necesita ~1–2 rps. En X/Y (80 pasos/mm) eso es ~2400–4800 mm/min.
+# F900 (~0,4 rps) deja sg alto aunque el husillo ya esté contra el metal (AN-002 / TMC2209).
+# La señal de tope es la caída de carga al límite físico; al verla: M410 + corriente_tope_ma.
+avance_busqueda_mm_min = 3000
+# Tope = condición StallGuard (sg bajo), no un temporizador.
+fraccion_caida = 0.55
+# Una muestra: al cumplirse la condición se corta ya (M410), sin moler el extremo.
+# Dos muestras ≤ umbral: al metal (p.ej. 36,36) corta ya; un dip suelto que recupera no.
+muestras_caida = 2
 margen_mm = 2
 sonda_mm = 1
 sin_topes_mm = 10
@@ -149,21 +158,32 @@ espera_fin_s = 20
 orden = 1
 activo = true
 secuencia = "vacio"
-modelo = "BJ42D29-16W01"
-nota = "Creality 42×42×48 mm, 1,8°. El sufijo 16W01 no publica amperios; motores Creality de ese tamaño están en 1 A o 1,5 A. Con 450 mA el eje zumbó y no se movió. Se usa el tope del banco."
+modelo = "BJ42D15-26V09"
+nota = "Antorcha L↔R (~200 mm). Keli/Creality: 6,0 Ω/fase, 8,8 mH, 0,84 A, 0,28 N·m. StallGuard4 marginal (R alta, AN-002): la detección del extremo es la caída de carga al límite físico; luego corriente_tope. Partida libre."
+# En mínimo físico: solo StallGuard al máximo (como Y).
+partida = "minimo"
 letra = "X"
 corriente_ma = 800
+corriente_nominal_ma = 840
 pasos_por_mm = 80
 micropasos = 16
 grados_por_paso = 1.8
 sentido = -1
 sigilo = true
-sensibilidad_stall = 100
+# Condición tope X: sg < 100 (umbral 99 → corta con sg ≤ 99). 2 muestras. piso 160.
+sensibilidad_stall = 99
+piso_marcha = 160
+fraccion_caida = 0.05
+muestras_caida = 2
+avance_mm_min = 1500
+corriente_busqueda_ma = 800
+corriente_tope_ma = 300
 dir_invertido_compilado = true
 driver = "TMC2209"
 uart_direccion = 0
 rsense_modulo_ohm = 0.11
-rsense_compilado_ohm = 0.0
+# Firmware del 24-nov-2026: el M906 de X ya coincide con el módulo BTT.
+rsense_compilado_ohm = 0.11
 interpolar = true
 step = "P2.02"
 dir = "P2.06"
@@ -175,10 +195,10 @@ diag = "P1.29 X-STOP"
 orden = 2
 activo = true
 secuencia = "vacio"
-modelo = "BJ42D15-26V09"
-nota = "Creality 42×42×34 mm, 1,8°. Catálogo Keli 0,84 A. El techo del banco es 800 mA, así que la consigna queda en el tope. Puede partir en cualquier punto del riel: primero se busca el máximo y después el mínimo."
-corriente_nominal_ma = 840
-partida = "libre"
+modelo = "BJ42D15-16W01"
+nota = "Antorcha eleva/baja (~370 mm). Familia W01 Keli ~1,4 Ω / 1,5 A. Por gravedad ya está en el mínimo: partida=minimo; solo StallGuard al máximo."
+corriente_nominal_ma = 1500
+partida = "minimo"
 letra = "Y"
 corriente_ma = 800
 pasos_por_mm = 80
@@ -186,11 +206,19 @@ micropasos = 16
 grados_por_paso = 1.8
 sentido = -1
 sigilo = true
-sensibilidad_stall = 100
+# Revisión 2026-12-02 gráficas: umbral Y = 180. Partida=minimo (gravedad).
+sensibilidad_stall = 180
+piso_marcha = 200
+fraccion_caida = 0.05
+muestras_caida = 1
+avance_mm_min = 1800
+corriente_busqueda_ma = 800
+corriente_tope_ma = 300
 dir_invertido_compilado = true
 driver = "TMC2209"
 uart_direccion = 0
 rsense_modulo_ohm = 0.11
+# Firmware (Configuration_adv.h): Y_RSENSE 0.062. Con 0.11 aquí el M906 dejaba ~60% real (~600–750 mA).
 rsense_compilado_ohm = 0.062
 interpolar = true
 step = "P0.19"
@@ -203,34 +231,30 @@ diag = "P1.28 Y-STOP"
 orden = 3
 activo = true
 secuencia = "vacio"
-modelo = "stepper-baja-potencia"
-nota = "Stepper de baja potencia. Cada bobina mide 45 Ω. A 12 V la bobina no pasa de unos 270 mA; la fuente ve cerca de 160 mA con el PWM en 255. La consigna queda en 450 mA, que es el máximo del motor, aunque el banco no puede entregarla. Extensión 92 mm. Puede partir en cualquier punto del husillo."
+modelo = "CF3925-100-SL"
+nota = "Cámara acerca/aleja. Baja R (clase ~1 Ω), apto StallGuard4. Reemplazó el de 45 Ω que no bajaba sg al metal. Partida libre."
 partida = "libre"
-fraccion_caida = 0.45
 letra = "Z"
-corriente_nominal_ma = 450
-corriente_ma = 450
+corriente_ma = 600
+corriente_nominal_ma = 1000
 pasos_por_mm = 400
 micropasos = 16
 grados_por_paso = 1.8
 sentido = -1
-# spreadCycle: en sigilo el PWM ya está en 255 y subir M906 no cambia la marcha.
-sigilo = false
-# En el tope la corriente no pasa de 200 mA. En marcha la bobina queda en 450 mA.
-corriente_tope_ma = 200
-# La marcha de Z se queda en 64–72. El umbral de X/Y (100) no sirve: el tope tiene que caer de esa banda.
-piso_marcha = 15
-# 40 mm a 600 mm/min duran 4 s: el M122 alcanza a leer con el husillo todavía empujando.
-paso_sondeo_mm = 40
-# En sentido negativo la marcha ya está en 18–24. 50 cortaba la corriente en pleno avance.
-sensibilidad_stall = 12
-# A 300 mm/min la carga no baja del tope. 600 mm/min le da fuerza contraelectromotriz.
-avance_mm_min = 600
+sigilo = true
+# Revisión 2026-12-02 gráficas: umbral Z = 170 (confirmado).
+sensibilidad_stall = 170
+piso_marcha = 220
+fraccion_caida = 0.05
+muestras_caida = 1
+corriente_busqueda_ma = 600
+corriente_tope_ma = 250
+avance_mm_min = 900
 dir_invertido_compilado = false
 driver = "TMC2209"
 uart_direccion = 0
 rsense_modulo_ohm = 0.11
-rsense_compilado_ohm = 0.062
+rsense_compilado_ohm = 0.11
 interpolar = true
 step = "P0.22"
 dir = "P2.11"
@@ -238,17 +262,15 @@ enable = "P0.21"
 uart = "P1.08"
 diag = "P1.27 Z-STOP"
 
-[canales.E0]
+[canales.A]
 orden = 4
-activo = true
+activo = false
 secuencia = "vacio"
-modelo = "SY42STH38-1684A"
-nota = "Canal E0, herramienta T0 y letra E. No es el motor de Z."
-letra = "E"
-herramienta = 0
-corriente_nominal_ma = 1680
-corriente_ma = 800
-pasos_por_mm = 95
+modelo = "pendiente"
+nota = "Cuarto eje lineal (zócalo que era E0). En M122 aparece como I; el G-code usa A. Inactivo hasta asignar rol."
+letra = "A"
+corriente_ma = 400
+pasos_por_mm = 80
 micropasos = 16
 grados_por_paso = 1.8
 sentido = 1
@@ -258,7 +280,7 @@ dir_invertido_compilado = true
 driver = "TMC2209"
 uart_direccion = 0
 rsense_modulo_ohm = 0.11
-rsense_compilado_ohm = 0.062
+rsense_compilado_ohm = 0.11
 interpolar = true
 step = "P2.13"
 dir = "P0.11"
@@ -266,16 +288,15 @@ enable = "P2.12"
 uart = "P1.04"
 diag = "P1.26 E0DET"
 
-[canales.E1]
+[canales.B]
 orden = 5
-activo = true
+activo = false
 secuencia = "vacio"
-modelo = "CF3925-100-SL"
-nota = "Mismo modelo que Y. Este canal es E1: herramienta T1 y letra E. En la prueba del 5 de octubre el driver marcó carga abierta en la bobina A (ola). Si el eje no gira parejo, revisar el plug."
-letra = "E"
-herramienta = 1
-corriente_ma = 800
-pasos_por_mm = 95
+modelo = "pendiente"
+nota = "Quinto eje lineal (zócalo que era E1). En M122 aparece como J; el G-code usa B. Inactivo hasta asignar rol."
+letra = "B"
+corriente_ma = 400
+pasos_por_mm = 80
 micropasos = 16
 grados_por_paso = 1.8
 sentido = 1

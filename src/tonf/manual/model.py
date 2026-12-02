@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-AXES = ("X", "Y", "Z", "E0", "E1")
+AXES = ("X", "Y", "Z", "A", "B")
 EPS = 1e-6
 
 

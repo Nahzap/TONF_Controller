@@ -23,7 +23,7 @@ def execute_detail(session: MenuSession, plan: Plan, send) -> Run:
     last_body = ""
     for call in plan.calls:
         head = call.command.split()[0].upper()
-        if head in _FORBIDDEN or call.command.upper().startswith("M211 S0"):
+        if head in _FORBIDDEN:
             replies.append(f"RECHAZADO el menú no envía {call.command}.")
             return Run(replies, last_body, True)
         try:
@@ -99,8 +99,7 @@ def run_menu(bench: Bench) -> int:
         return transact(port, command, timeout, 0.05)
 
     def vigilar(command: str, timeout: float, vigia) -> str:
-        print(f"===== {command} =====", flush=True)
-        return transact(port, command, timeout, 0.05, vigia)
+        return transact(port, command, timeout, 0.0, vigia)
 
     send.vigilar = vigilar
     send.puerto = port

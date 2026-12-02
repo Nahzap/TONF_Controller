@@ -30,6 +30,11 @@
 
 /**
  * M122: Debug TMC drivers
+ *
+ * TONF: M122 X|Y|Z|E (un eje, sin V) → respuesta mínima inmediata:
+ *   sg_result<TAB>n
+ *   tstep<TAB>n|max
+ * para sondear StallGuard cada ≤250 ms. M122 solo sigue siendo el dump completo.
  */
 void GcodeSuite::M122() {
   xyze_bool_t print_axis = ARRAY_N_1(LOGICAL_AXES, false);
@@ -51,6 +56,27 @@ void GcodeSuite::M122() {
       else if (sval)
         tmc_set_report_interval(MONITOR_DRIVER_STATUS_INTERVAL_MS);
     #endif
+
+    // Sondeo rápido por eje: un solo registro UART (SG_RESULT). Sin TSTEP ni dump.
+    if (!print_all && !parser.seen_test('V') && !parser.seen_test('S') && !parser.seenval('P')) {
+      #define TONF_SG_LINE(ST) do { \
+        SERIAL_ECHOPGM("sg_result\t"); SERIAL_ECHO(ST.SG_RESULT()); SERIAL_EOL(); \
+      } while (0)
+      #if AXIS_IS_TMC(X)
+        if (print_axis.x) TONF_SG_LINE(stepperX);
+      #endif
+      #if AXIS_IS_TMC(Y)
+        if (print_axis.y) TONF_SG_LINE(stepperY);
+      #endif
+      #if AXIS_IS_TMC(Z)
+        if (print_axis.z) TONF_SG_LINE(stepperZ);
+      #endif
+      #if AXIS_IS_TMC(E0)
+        if (print_axis.e) TONF_SG_LINE(stepperE0);
+      #endif
+      #undef TONF_SG_LINE
+      return;
+    }
 
     if (parser.seen_test('V'))
       tmc_get_registers(LOGICAL_AXIS_ELEM(print_axis));

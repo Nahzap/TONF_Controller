@@ -16,7 +16,7 @@ def help_lines(console) -> list[str]:
         "Paso, avance, margen, sonda y tope sin medición salen de [calibracion] en el archivo.",
         "Al abrir: eje, corriente máxima mA, inicio mm y fin mm. Ejemplo: X 800 0 300.",
         "El punto medio es la mitad de ese tramo. X! repite la rutina con esos números.",
-        "Solo X arranca permitido. Y y Z se habilitan si se eligen. E0 y E1 no tienen riel.",
+        "Solo X arranca permitido. Y y Z se habilitan si se eligen. A y B quedan fuera del riel de calibración.",
         "M no sale si el destino pasa el mínimo o el máximo: ese paso no se envía.",
         "ID                         reconoce los cinco drivers (M122).",
         "ESTADO                     posición, límites y longitud útil.",
@@ -50,7 +50,7 @@ def one_axis(rest: list[str]) -> tuple[str | None, str | None]:
         return None, "la orden pide un eje: X, Y o Z."
     axis = axis_name(rest[0])
     if axis is None:
-        return None, "eje desconocido. Use X, Y, Z, E0 o E1."
+        return None, "eje desconocido. Use X, Y, Z, A o B."
     return axis, None
 
 

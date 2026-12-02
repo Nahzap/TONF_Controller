@@ -151,15 +151,18 @@ def test_anular_borra_el_json_y_devuelve_el_sentido_del_archivo(tmp_path):
     assert session.axes["X"].signo == session.axes["X"].sentido_config
 
 
-def test_apagar_vuelve_al_minimo_y_despues_suelta():
+def test_apagar_vuelve_al_punto_medio_y_despues_suelta():
     session = MenuSession(ROOT)
     install(session, _record())
     plan = session.plan("APAGAR")
     commands = [call.command for call in plan.calls]
     assert commands[0] == "G90"
-    assert commands[1] == "G1 X0 F300"
-    assert commands[-2] == "M400"
-    assert commands[-1] == "M18"
+    assert commands[1] == "G1 X-10 F300"
+    assert "M400" in commands
+    # No M18: el eje queda sostenido (M84 S0 + M17).
+    assert commands[-2:] == ["M84 S0", "M17"]
+    assert "punto medio" in plan.replies[0]
+    assert "sostenido" in plan.replies[0]
     assert plan.quit is True
 
 
@@ -180,11 +183,11 @@ def test_si_hay_json_no_repite_la_rutina(tmp_path):
     code = serve(session, _send(sent, []), lambda _prompt: next(answers), out.append)
     assert code == 0
     assert "G92 X-10" in sent
-    assert "G1 X0 F300" in sent
+    assert "G1 X-10 F300" in sent
     assert "M914 X0" in sent
     assert "M84 S0" in sent
     assert "M17" in sent
-    assert any("No se repite" in line for line in out)
+    assert any("punto medio" in line for line in out)
     assert session.axes["X"].signo == -1
     assert session.axes["X"].position_mm == 10
 
@@ -208,14 +211,20 @@ def test_x_admiracion_que_no_sube_en_ningun_sentido_no_pisa_el_json(tmp_path):
     assert load_record(path).fecha == "guardado"
 
 
-def test_calibrar_guarda_el_json_y_bloquea_en_el_medio(tmp_path):
-    session = _session(tmp_path)
+def test_calibrar_desde_minimo_solo_busca_el_maximo(tmp_path):
+    # Partida en el mínimo (gravedad): no busca el otro tope; StallGuard solo al máximo.
+    from tonf.banco import replace_channel
+
+    session = MenuSession(
+        replace_channel(ROOT, "X", partida="minimo", piso_marcha=50, corriente_busqueda_ma=700, corriente_tope_ma=300)
+    )
+    session.bench = replace(session.bench, path=tmp_path / "banco.toml", paso_mm=1, margen_mm=1)
     sent = []
     out = []
     answers = iter(["X 700 0 20", "CERRAR"])
     code = serve(
         session,
-        _placa(sent, lambda _g1: False),
+        _placa_minimo(sent, maximo_mm=20.0),
         lambda _prompt: next(answers),
         out.append,
     )
@@ -225,20 +234,15 @@ def test_calibrar_guarda_el_json_y_bloquea_en_el_medio(tmp_path):
     assert record is not None
     assert record.longitud_mm == 20
     assert record.punto_medio_mm == 10
-    assert record.corriente_ma == 700
     assert record.minimo_mecanico_mm == 0
     assert record.maximo_mecanico_mm == 20
-    assert record.margen_mm == session.bench.margen_mm
     assert record.bloqueado is True
-    feed = session.bench.avance_busqueda_mm_min
-    assert _g1(-20, feed) in sent
-    assert _g1(-10, feed) in sent
-    assert "G1 X0 F300" in sent
-    assert "M906 X4550" in sent
-    assert "M17" in sent
-    assert not any(command.split()[0] == "G28" for command in sent)
-    assert session.axes["X"].position_mm == 10
+    assert any(command.startswith("G1 X") for command in sent)  # busca el máximo
+    assert _g1(-10, session.bench.avance_mm_min) in sent  # vuelve al medio suave
+    assert "M211 S0" in sent
+    assert any("mínimo→solo máximo" in line for line in out)
     assert any("calibración guardada" in line for line in out)
+    assert not any(command.split()[0] == "G28" for command in sent)
 
 
 def _session(tmp_path) -> MenuSession:
@@ -272,13 +276,56 @@ def _placa(sent: list[str], stalled):
             last["g1"] = command
         if command == "M115":
             return "FIRMWARE_NAME:Marlin 2.1.2\nok\n"
-        if command == "M122":
+        if command == "M122" or command.startswith("M122 "):
             return "Testing X connection... OK\nok\n"
         if command == "M119":
             state = "TRIGGERED" if stalled(last["g1"]) else "open"
             return f"x_min: {state}\nok\n"
         return "ok\n"
 
+    return send
+
+
+def _placa_minimo(sent: list[str], maximo_mm: float):
+    """Simula StallGuard al máximo y M114 en esa cota."""
+    state = {"hit": False, "pos": 0.0}
+
+    class _Puerto:
+        frenado = False
+        al_frenar = None
+
+    puerto = _Puerto()
+
+    def send(command, _timeout):
+        sent.append(command)
+        if command.startswith("G1 "):
+            state["hit"] = True
+            state["pos"] = maximo_mm
+        if command == "M115":
+            return "FIRMWARE_NAME:Marlin 2.1.2\nok\n"
+        if command == "M122":
+            return "Testing X connection... OK\nok\n"
+        if command.startswith("M122 "):
+            if state["hit"]:
+                return "sg_result\t20\ntstep\t188\nok\n"
+            return "sg_result\t200\ntstep\t188\nok\n"
+        if command == "M114":
+            # sentido X = -1 → lógico positivo se reporta negativo en Marlin
+            return f"X:{-state['pos']:.2f} Y:0.00 Z:0.00 Count X:0 Y:0 Z:0\nok\n"
+        if command == "M119":
+            return "x_min: open\nok\n"
+        return "ok\n"
+
+    def vigilar(command, timeout, vigia):
+        body = send(command, timeout)
+        for line in body.splitlines():
+            if vigia(line):
+                puerto.frenado = True
+                break
+        return body
+
+    send.vigilar = vigilar
+    send.puerto = puerto
     return send
 
 

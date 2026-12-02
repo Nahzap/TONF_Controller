@@ -28,8 +28,8 @@ def test_el_menu_reconoce_x_y_cierra_sin_mover():
                     "Testing X connection... OK",
                     "Testing Y connection... Error: All LOW",
                     "Testing Z connection... Error: All LOW",
-                    "Testing E connection... Error: All LOW",
-                    "Testing E1 connection... Error: All LOW",
+                    "Testing I connection... Error: All LOW",
+                    "Testing J connection... Error: All LOW",
                     "ok",
                 ]
             )

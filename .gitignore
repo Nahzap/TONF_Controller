@@ -3,3 +3,7 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 *.egg-info/
+
+# Trazas StallGuard y datos temporales de canvas (se regeneran en corrida)
+config/calibracion/sg_*
+config/calibracion/_xyz_canvas_*

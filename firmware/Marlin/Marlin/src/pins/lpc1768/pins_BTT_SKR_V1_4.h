@@ -71,11 +71,8 @@
 //
 #ifdef X_STALL_SENSITIVITY
   #define X_STOP_PIN                  X_DIAG_PIN
-  #if X_HOME_TO_MIN
-    #define X_MAX_PIN                      P1_26  // E0DET
-  #else
-    #define X_MIN_PIN                      P1_26  // E0DET
-  #endif
+  // TONF: X_MIN lo asigna pins_postprocess desde X_STOP; X_MAX = mismo DIAG.
+  #define X_MAX_PIN                   X_DIAG_PIN
 #elif ENABLED(X_DUAL_ENDSTOPS)
   #ifndef X_MIN_PIN
     #define X_MIN_PIN                      P1_29  // X-STOP
@@ -89,11 +86,8 @@
 
 #ifdef Y_STALL_SENSITIVITY
   #define Y_STOP_PIN                  Y_DIAG_PIN
-  #if Y_HOME_TO_MIN
-    #define Y_MAX_PIN                      P1_25  // E1DET
-  #else
-    #define Y_MIN_PIN                      P1_25  // E1DET
-  #endif
+  // TONF: Y_MIN lo asigna pins_postprocess desde Y_STOP; Y_MAX = mismo DIAG.
+  #define Y_MAX_PIN                   Y_DIAG_PIN
 #elif ENABLED(Y_DUAL_ENDSTOPS)
   #ifndef Y_MIN_PIN
     #define Y_MIN_PIN                      P1_28  // Y-STOP

@@ -2,7 +2,6 @@
 
 from tonf.banco import load_path
 from tonf.calibracion import (
-    ORCHESTRATOR_DOC,
     OTHER_CONTROL_SYSTEMS,
     PROTOCOL_DOC,
     PROTOCOL_ID,
@@ -16,8 +15,7 @@ from tonf.calibracion.plan import default_choices as plan_choices
 def test_identidad_estable_y_no_mezcla_otros_sistemas():
     assert PROTOCOL_ID == "tonf.calibracion.stallguard.xyz"
     assert PROTOCOL_NAME == "TONF_CAL_SG_XYZ"
-    assert PROTOCOL_DOC.endswith("protocolo-calibracion-stallguard-xyz.md")
-    assert ORCHESTRATOR_DOC.endswith("control-usb-pc-orquestador.md")
+    assert PROTOCOL_DOC == "Docs/2026-12-02_1659_protocolo-calibracion-stallguard-xyz.md"
     assert "tonf.suite" in OTHER_CONTROL_SYSTEMS
     assert "tonf.menu" in OTHER_CONTROL_SYSTEMS
     text = describe_protocol()

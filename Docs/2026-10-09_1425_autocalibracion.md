@@ -2,11 +2,8 @@
 
 9 de octubre de 2026, 14:25.
 
-> **XYZ StallGuard (vigente):** el protocolo automático orquestable es
-> `tonf.calibracion.stallguard.xyz` —
-> `Docs/2026-12-02_1149_protocolo-calibracion-stallguard-xyz.md`.
-> Control desde otro PC por USB:
-> `Docs/2026-12-02_1657_control-usb-pc-orquestador.md`.
+> **XYZ StallGuard (vigente):** `tonf.calibracion.stallguard.xyz` —
+> `Docs/2026-12-02_1659_protocolo-calibracion-stallguard-xyz.md`.
 > Este texto de octubre describe el esquema antiguo por atasco/`M119`.
 
 Al abrir el monitor el carro de ese eje está en el mínimo físico. El programa pregunta cuál eje calibrar. Aplica corriente y ordena un paso hacia arriba. Si ese paso no sube, el sentido es el contrario. Cuando llega al máximo ocurre el mismo atasco; el sentido ya quedó registrado, así que retrocede el margen, va al punto medio y queda habilitado. El detalle se guarda en un json. Al reiniciar, si ese json sigue valiendo, no se repite la rutina.

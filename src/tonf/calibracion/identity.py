@@ -13,10 +13,8 @@ PROTOCOL_NAME = "TONF_CAL_SG_XYZ"
 PROTOCOL_VERSION = "1.0.0"
 PROTOCOL_ROLE = "calibracion_ejes_lineales_stallguard"
 
-# Documentación canónica de este protocolo (fecha/hora en el nombre).
-PROTOCOL_DOC = "Docs/2026-12-02_1149_protocolo-calibracion-stallguard-xyz.md"
-# Guía del PC orquestador (USB exclusivo; no mezclar con otros motores).
-ORCHESTRATOR_DOC = "Docs/2026-12-02_1657_control-usb-pc-orquestador.md"
+# Documento único del protocolo (fecha/hora en el nombre).
+PROTOCOL_DOC = "Docs/2026-12-02_1659_protocolo-calibracion-stallguard-xyz.md"
 
 # Subsistemas del mismo paquete que NO son este protocolo.
 OTHER_CONTROL_SYSTEMS = (

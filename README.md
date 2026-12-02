@@ -226,10 +226,7 @@ Protocolo automático identificado: **`tonf.calibracion.stallguard.xyz`** (`TONF
 .\.venv\Scripts\python.exe -m tonf calibrar --borrar-json --json
 ```
 
-| Documento | Para qué |
-|---|---|
-| `Docs/2026-12-02_1149_protocolo-calibracion-stallguard-xyz.md` | Secuencia, umbrales, API, resolución de paso |
-| `Docs/2026-12-02_1657_control-usb-pc-orquestador.md` | PC que orquesta **otros** motores: USB exclusivo y anti-mezcla |
+Documento único: `Docs/2026-12-02_1659_protocolo-calibracion-stallguard-xyz.md` (secuencia, umbrales, USB en el PC orquestador, anti-mezcla).
 
 API: `from tonf.calibracion import PROTOCOL_ID, run_from_config`. El orquestador debe validar `protocol_id` antes de usar el resultado.
 

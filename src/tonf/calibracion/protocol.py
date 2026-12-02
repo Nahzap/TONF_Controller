@@ -8,7 +8,6 @@ from typing import Callable
 from tonf.banco import Bench, open_port, transact
 from tonf.calibracion.identity import (
     AXES,
-    ORCHESTRATOR_DOC,
     OTHER_CONTROL_SYSTEMS,
     PROTOCOL_DOC,
     PROTOCOL_ID,
@@ -30,7 +29,6 @@ def describe_protocol() -> str:
     return (
         f"{PROTOCOL_NAME} id={PROTOCOL_ID} v={PROTOCOL_VERSION} role={PROTOCOL_ROLE}\n"
         f"doc={PROTOCOL_DOC}\n"
-        f"orquestador_usb={ORCHESTRATOR_DOC}\n"
         f"NO mezclar con: {others}"
     )
 

@@ -7,7 +7,6 @@ No confundir con tonf suite, tonf menu ni tonf enviar.
 from tonf.calibracion.identity import (
     AXES,
     DEFAULT_REF_MM,
-    ORCHESTRATOR_DOC,
     OTHER_CONTROL_SYSTEMS,
     PROTOCOL_DOC,
     PROTOCOL_ID,
@@ -23,7 +22,6 @@ __all__ = [
     "AXES",
     "AxisResult",
     "DEFAULT_REF_MM",
-    "ORCHESTRATOR_DOC",
     "OTHER_CONTROL_SYSTEMS",
     "PROTOCOL_DOC",
     "PROTOCOL_ID",
